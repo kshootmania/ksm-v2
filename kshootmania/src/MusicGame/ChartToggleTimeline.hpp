@@ -121,7 +121,7 @@ namespace MusicGame
 				const double previousValue = valueAt(timeSec);
 				enabled = !enabled;
 
-				// USCのlane_toggleと同じく、イベント時点のBPMで全長の遷移速度を決定する。
+				// イベント時点のBPMで全長の遷移速度を決定する。
 				const double durationSec = 240.0 / kson::TempoAt(pulse, chartData.beat) * (duration / 192.0);
 				m_transitions.push_back(Transition
 				{

@@ -3,7 +3,6 @@
 #include "GameStatus.hpp"
 #include "PlayOption.hpp"
 #include "PlayResult.hpp"
-#include "LaneVisibility.hpp"
 #include "ChartToggleTimeline.hpp"
 #include "Judgment/JudgmentMain.hpp"
 #include "Camera/HighwayTilt.hpp"
@@ -61,15 +60,20 @@ namespace MusicGame
 		// 譜面情報
 		std::array<HashSet<kson::Pulse>, kson::kNumLaserLanesSZ> m_laserCurvedPulses;
 
+		// v1で音声エフェクトをかけないLASERセクション末尾の区間
+		Audio::LegacyLaserTailIntervals m_legacyLaserTailIntervals;
+
 		// turnオプション適用による配置結果
 		NoteArrangement m_noteArrangement;
 
 		// S-RANDOM時に音声を元のレーンで処理するための対応関係データ
 		Optional<SRandomFXAudioMapping> m_sRandomFXAudioMapping;
 
+		// キー音付きFXチップノーツのpulse(配置後のレーン基準)
+		std::array<HashSet<kson::Pulse>, kNumSRandomLanesSZ> m_fxChipKeySoundPulses;
+
 		const kson::ChartData m_chartData;
 		const kson::TimingCache m_timingCache;
-		const LaneVisibility m_laneVisibility;
 		const ChartToggleTimeline m_colorInversion;
 		const ChartToggleTimeline m_uiVisibility;
 

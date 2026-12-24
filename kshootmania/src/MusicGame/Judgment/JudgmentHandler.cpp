@@ -84,7 +84,10 @@ namespace MusicGame::Judgment
 			int32 gaugeValueMax = TotalGaugeValue(btLaneJudgments, fxLaneJudgments, laserLaneJudgments, kGaugeValueMaxFactorChip, kGaugeValueMaxFactorLong);
 			if (gaugeValueMax < 125000)
 			{
-				gaugeValueMax = gaugeValueMax * gaugeValueMax / 125000 / 5 + gaugeValueMax * 4 / 5;
+				// HSP版(32bit int)と同じ値になるよう、uint32で乗算してからint32へ戻す
+				// (int32のまま乗算すると範囲を超えた場合に未定義動作となるため)
+				const int32 squared = static_cast<int32>(static_cast<uint32>(gaugeValueMax) * static_cast<uint32>(gaugeValueMax));
+				gaugeValueMax = squared / 125000 / 5 + gaugeValueMax * 4 / 5;
 			}
 			if (gaugeValueMax > 100000)
 			{
@@ -95,7 +98,7 @@ namespace MusicGame::Judgment
 		}
 	}
 
-	JudgmentHandler::JudgmentHandler(const kson::ChartData& chartData, const BTLaneJudgments& btLaneJudgments, const FXLaneJudgments& fxLaneJudgments, const LaserLaneJudgments& laserLaneJudgments, const PlayOption& playOption, const Optional<CourseContinuation>& courseContinuation, GameMode gameMode)
+	JudgmentHandler::JudgmentHandler(const kson::ChartData& chartData, const BTLaneJudgments& btLaneJudgments, const FXLaneJudgments& fxLaneJudgments, const LaserLaneJudgments& laserLaneJudgments, const PlayOption& playOption, const Optional<CourseContinuation>& courseContinuation, GameMode gameMode, bool invertCamPattern)
 		: m_playOption(playOption)
 		, m_totalCombo(TotalCombo(btLaneJudgments, fxLaneJudgments, laserLaneJudgments))
 		, m_scoringStatus(
@@ -104,7 +107,7 @@ namespace MusicGame::Judgment
 			playOption.gaugeType,
 			courseContinuation,
 			gameMode)
-		, m_camPatternMain(chartData)
+		, m_camPatternMain(chartData, invertCamPattern)
 	{
 	}
 
@@ -163,7 +166,7 @@ namespace MusicGame::Judgment
 
 		if (result != JudgmentResult::kError)
 		{
-			if (!m_camPatternMain.hasSwingEvent(laserSlamPulse, direction))
+			if (!m_camPatternMain.hasSwingEvent(laserSlamPulse, direction) && !m_camPatternMain.hasCustomEventWithoutSlamShake(laserSlamPulse, direction))
 			{
 				m_laserSlamShakeStatus.onLaserSlamJudged(prevTimeSec, direction);
 			}
@@ -241,6 +244,7 @@ namespace MusicGame::Judgment
 			.score = m_scoringStatus.score(),
 			.maxCombo = m_scoringStatus.maxCombo(),
 			.finalCourseCombo = m_scoringStatus.courseCombo(),
+			.courseMaxCombo = m_scoringStatus.courseMaxCombo(),
 			.totalCombo = m_totalCombo,
 			.comboStats = m_scoringStatus.comboStats(),
 			.chipOrLaserSlamStats = m_scoringStatus.chipOrLaserSlamStats(),

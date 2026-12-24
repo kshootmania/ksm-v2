@@ -14,6 +14,7 @@ namespace MusicGame::Graphics
 	{
 	private:
 		const Texture m_shineEffectTexture;
+		const Texture m_shineEffectWipeTexture;
 		const Texture m_barLineTexture;
 
 		const HighwayRenderTexture m_renderTexture;
@@ -30,7 +31,8 @@ namespace MusicGame::Graphics
 		bool m_trianglesFlipped = false;
 
 	public:
-		Highway3DGraphics();
+		/// @param fxChipKeySoundPulses キー音付きFXチップノーツのpulse(配置後のレーン基準)
+		explicit Highway3DGraphics(const kson::ChartData& chartData, const std::array<HashSet<kson::Pulse>, kNumSRandomLanesSZ>& fxChipKeySoundPulses);
 
 		void update(const ViewStatus& viewStatus);
 

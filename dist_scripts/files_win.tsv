@@ -81,6 +81,7 @@ kshootmania/App/engine/texture/box-shadow/32.png	engine/texture/box-shadow/32.pn
 kshootmania/App/engine/texture/box-shadow/64.png	engine/texture/box-shadow/64.png
 kshootmania/App/engine/texture/box-shadow/8.png	engine/texture/box-shadow/8.png
 kshootmania/App/imgs/base.gif	imgs/base.gif
+kshootmania/App/imgs/base_wipe.gif	imgs/base_wipe.gif
 kshootmania/App/imgs/bg/arrow.gif	imgs/bg/arrow.gif
 kshootmania/App/imgs/bg/cloudy0.jpg	imgs/bg/cloudy0.jpg
 kshootmania/App/imgs/bg/cloudy1.jpg	imgs/bg/cloudy1.jpg
@@ -162,6 +163,7 @@ kshootmania/App/imgs/frame_01.png	imgs/frame_01.png
 kshootmania/App/imgs/fx_chip.gif	imgs/fx_chip.gif
 kshootmania/App/imgs/fx_chip_se.gif	imgs/fx_chip_se.gif
 kshootmania/App/imgs/fx_long.gif	imgs/fx_long.gif
+kshootmania/App/imgs/fx_long_wipe_mask.gif	imgs/fx_long_wipe_mask.gif
 kshootmania/App/imgs/gate/gate_bg.jpg	imgs/gate/gate_bg.jpg
 kshootmania/App/imgs/gate/gate_bg_mask_overlay.png	imgs/gate/gate_bg_mask_overlay.png
 kshootmania/App/imgs/gate/gate_downloading.png	imgs/gate/gate_downloading.png
@@ -196,6 +198,7 @@ kshootmania/App/imgs/jacket/nowprinting1.jpg	imgs/jacket/nowprinting1.jpg
 kshootmania/App/imgs/jacket/nowprinting2.jpg	imgs/jacket/nowprinting2.jpg
 kshootmania/App/imgs/jacket/nowprinting3.jpg	imgs/jacket/nowprinting3.jpg
 kshootmania/App/imgs/judge.gif	imgs/judge.gif
+kshootmania/App/imgs/judge_wipe_mask.gif	imgs/judge_wipe_mask.gif
 kshootmania/App/imgs/judge1.gif	imgs/judge1.gif
 kshootmania/App/imgs/judge2.gif	imgs/judge2.gif
 kshootmania/App/imgs/judge3.gif	imgs/judge3.gif
@@ -203,6 +206,7 @@ kshootmania/App/imgs/judgelaser.gif	imgs/judgelaser.gif
 kshootmania/App/imgs/judgelaser_d.gif	imgs/judgelaser_d.gif
 kshootmania/App/imgs/judgelong.gif	imgs/judgelong.gif
 kshootmania/App/imgs/lanelight.gif	imgs/lanelight.gif
+kshootmania/App/imgs/lanelight_wipe.gif	imgs/lanelight_wipe.gif
 kshootmania/App/imgs/laser.gif	imgs/laser.gif
 kshootmania/App/imgs/laser_cur.png	imgs/laser_cur.png
 kshootmania/App/imgs/laser_mask.gif	imgs/laser_mask.gif
@@ -385,6 +389,7 @@ kshootmania/App/ui/dialog/favorite_remove_dialog.noco	ui/dialog/favorite_remove_
 kshootmania/App/ui/dialog/search_input_dialog.noco	ui/dialog/search_input_dialog.noco
 kshootmania/App/ui/dialog/simple_dialog.noco	ui/dialog/simple_dialog.noco
 kshootmania/App/ui/font/font.noco	ui/font/font.noco
+kshootmania/App/ui/font/font_monospace.noco	ui/font/font_monospace.noco
 kshootmania/App/ui/font/msel_0_bpmnum.noco	ui/font/msel_0_bpmnum.noco
 kshootmania/App/ui/font/num0.noco	ui/font/num0.noco
 kshootmania/App/ui/font/num1.noco	ui/font/num1.noco
@@ -397,8 +402,10 @@ kshootmania/App/ui/dialog/gate_settings.noco	ui/dialog/gate_settings.noco
 kshootmania/App/ui/parts/ir_notification.noco	ui/parts/ir_notification.noco
 kshootmania/App/ui/parts/ir_waiting_overlay.noco	ui/parts/ir_waiting_overlay.noco
 kshootmania/App/ui/parts/option_key_config_menu.noco	ui/parts/option_key_config_menu.noco
+kshootmania/App/ui/parts/option_setting_heading.noco	ui/parts/option_setting_heading.noco
 kshootmania/App/ui/parts/option_setting_item.noco	ui/parts/option_setting_item.noco
 kshootmania/App/ui/parts/select_course_chart_item.noco	ui/parts/select_course_chart_item.noco
+kshootmania/App/ui/parts/select_folder_loading.noco	ui/parts/select_folder_loading.noco
 kshootmania/App/ui/parts/select_item_bottom.noco	ui/parts/select_item_bottom.noco
 kshootmania/App/ui/parts/select_item_center.noco	ui/parts/select_item_center.noco
 kshootmania/App/ui/parts/select_item_top.noco	ui/parts/select_item_top.noco

@@ -7,12 +7,11 @@ namespace MusicGame::Graphics
 	namespace
 	{
 		constexpr StringView kBaseTextureFilename = U"base.gif";
-		constexpr double kToggledLaneGray = 64.0 / 255.0;
-		constexpr double kToggledLaneOpacity = 0.4;
+		constexpr StringView kBaseWipeTextureFilename = U"base_wipe.gif";
 
-		RenderTexture CreateBaseTexture(int32 column, const Color& clearColor)
+		RenderTexture CreateBaseTexture(StringView filename, int32 column, const Color& clearColor)
 		{
-			const Texture textureAsset = TextureAsset(kBaseTextureFilename);
+			const Texture textureAsset = TextureAsset(filename);
 
 			RenderTexture texture(kHighwayTextureSizeWide);
 			texture.clear(clearColor);
@@ -26,13 +25,60 @@ namespace MusicGame::Graphics
 
 			return texture;
 		}
+
+		// 指定した高さの範囲を左右別々に描画
+		void DrawBaseTextureRegion(const RenderTexture& baseTexture, int32 y, int32 height, double centerSplitShiftX)
+		{
+			if (height <= 0)
+			{
+				return;
+			}
+
+			constexpr double halfWidth = kHighwayTextureSize.x / 2;
+			baseTexture(kHighwayTextureOffsetX, y, halfWidth, height).draw(kHighwayTextureOffsetX - centerSplitShiftX, y); // 左側
+			baseTexture(kHighwayTextureOffsetX + halfWidth, y, halfWidth, height).draw(kHighwayTextureOffsetX + halfWidth + centerSplitShiftX, y); // 右側
+		}
+	}
+
+	HighwayWipeRegion CalcHighwayWipeRegion(double highwayWipe)
+	{
+		// highway_wipeが正の場合は手前、負の場合は奥がレーン消失の範囲
+		const int32 wipeHeight = static_cast<int32>(Math::Round(kHighwayTextureSize.y * Camera::HighwayWipeRate(highwayWipe)));
+		const int32 baseHeight = kHighwayTextureSize.y - wipeHeight;
+		return HighwayWipeRegion{
+			.baseY = (highwayWipe < 0.0) ? wipeHeight : 0,
+			.baseHeight = baseHeight,
+			.wipeY = (highwayWipe < 0.0) ? 0 : baseHeight,
+			.wipeHeight = wipeHeight,
+		};
+	}
+
+	void DrawInHighwayWipeRegion(const TextureRegion& region, const Vec2& position, const HighwayWipeRegion& wipeRegion, const ColorF& color)
+	{
+		const double top = position.y;
+		const double bottom = position.y + region.size.y;
+		const double clippedTop = Max<double>(top, wipeRegion.wipeY);
+		const double clippedBottom = Min<double>(bottom, wipeRegion.wipeY + wipeRegion.wipeHeight);
+		if (clippedTop >= clippedBottom)
+		{
+			return;
+		}
+
+		const double uvHeight = region.uvRect.bottom - region.uvRect.top;
+		TextureRegion clippedRegion = region;
+		clippedRegion.uvRect.top = static_cast<float>(region.uvRect.top + uvHeight * (clippedTop - top) / region.size.y);
+		clippedRegion.uvRect.bottom = static_cast<float>(region.uvRect.top + uvHeight * (clippedBottom - top) / region.size.y);
+		clippedRegion.size.y = static_cast<float>(clippedBottom - clippedTop);
+		clippedRegion.draw(Vec2{ position.x, clippedTop }, color);
 	}
 
 	HighwayRenderTexture::HighwayRenderTexture(bool createBaseTextures)
 		: m_additiveTexture(kHighwayTextureSizeWide)
 		, m_invMultiplyTexture(kHighwayTextureSizeWide)
-		, m_additiveBaseTexture(createBaseTextures ? CreateBaseTexture(kTextureColumnMain, Palette::Black) : RenderTexture{})
-		, m_invMultiplyBaseTexture(createBaseTextures ? CreateBaseTexture(kTextureColumnSub, Palette::Black) : RenderTexture{})
+		, m_additiveBaseTexture(createBaseTextures ? CreateBaseTexture(kBaseTextureFilename, kTextureColumnMain, Palette::Black) : RenderTexture{})
+		, m_invMultiplyBaseTexture(createBaseTextures ? CreateBaseTexture(kBaseTextureFilename, kTextureColumnSub, Palette::Black) : RenderTexture{})
+		, m_additiveBaseWipeTexture(createBaseTextures ? CreateBaseTexture(kBaseWipeTextureFilename, kTextureColumnMain, Palette::Black) : RenderTexture{})
+		, m_invMultiplyBaseWipeTexture(createBaseTextures ? CreateBaseTexture(kBaseWipeTextureFilename, kTextureColumnSub, Palette::Black) : RenderTexture{})
 	{
 	}
 
@@ -65,70 +111,34 @@ namespace MusicGame::Graphics
 		return m_invMultiplyTexture;
 	}
 
-	void HighwayRenderTexture::applyLaneToggle(double transitionRatio, double centerSplit) const
+	void HighwayRenderTexture::drawBaseTexture(double centerSplit, double highwayWipe) const
 	{
-		if (transitionRatio <= 0.0)
-		{
-			return;
-		}
+		const HighwayWipeRegion region = CalcHighwayWipeRegion(highwayWipe);
 
-		// 奥から判定ラインへ向かって、レーンと光沢を半透明の暗い灰色へ置き換える。
-		// 小節線・ノーツ・キービームはこの処理の後に描画する。
-		const double height = kHighwayTextureSize.y * Clamp(transitionRatio, 0.0, 1.0);
-		const RectF clearedArea{ 0, 0, kHighwayTextureSizeWide.x, height };
-		const double halfWidth = kHighwayTextureSize.x / 2.0;
-		const double centerSplitShiftX = Camera::CenterSplitShiftX(centerSplit);
-		const RectF leftLane{ kHighwayTextureOffsetX - centerSplitShiftX, 0, halfWidth, height };
-		const RectF rightLane{ kHighwayTextureOffsetX + halfWidth + centerSplitShiftX, 0, halfWidth, height };
-
-		// 乗算側に不透明度、加算側に灰色×不透明度を書き込み、背景とのアルファ合成を再現する。
-		const ScopedRenderStates2D renderState(BlendState::Opaque);
+		if (MathUtils::AlmostEquals(centerSplit, 0.0) && region.wipeHeight == 0) [[likely]]
 		{
-			const ScopedRenderTarget2D renderTarget(m_additiveTexture);
-			clearedArea.draw(Palette::Black);
-			const ColorF color{ kToggledLaneGray * kToggledLaneOpacity };
-			leftLane.draw(color);
-			rightLane.draw(color);
-		}
-		{
-			const ScopedRenderTarget2D renderTarget(m_invMultiplyTexture);
-			clearedArea.draw(Palette::Black);
-			const ColorF color{ kToggledLaneOpacity };
-			leftLane.draw(color);
-			rightLane.draw(color);
-		}
-	}
-
-	void HighwayRenderTexture::drawBaseTexture(double centerSplit) const
-	{
-		if (MathUtils::AlmostEquals(centerSplit, 0.0)) [[likely]]
-		{
-			// center_splitが0の場合は一発で描画
+			// center_splitとhighway_wipeが0の場合は一発で描画
 			Shader::Copy(m_additiveBaseTexture, m_additiveTexture);
 			Shader::Copy(m_invMultiplyBaseTexture, m_invMultiplyTexture);
 			return;
 		}
 
 		const double centerSplitShiftX = Camera::CenterSplitShiftX(centerSplit);
-		constexpr double xOffset = (kHighwayTextureSizeWide.x - kHighwayTextureSize.x) / 2;
-		constexpr SizeF halfHighwayTextureSize{ kHighwayTextureSize.x / 2, kHighwayTextureSize.y };
 
 		const ScopedRenderStates2D samplerState{ SamplerState::ClampNearest };
-
-		// center_splitが指定されている場合は左右別々に描画
 
 		m_additiveTexture.clear(Palette::Black);
 		{
 			const ScopedRenderTarget2D renderTarget(m_additiveTexture);
-			m_additiveBaseTexture(xOffset, 0, halfHighwayTextureSize).draw(xOffset - centerSplitShiftX, 0); // 左側
-			m_additiveBaseTexture(xOffset + halfHighwayTextureSize.x, 0, halfHighwayTextureSize).draw(xOffset + halfHighwayTextureSize.x + centerSplitShiftX, 0); // 右側
+			DrawBaseTextureRegion(m_additiveBaseTexture, region.baseY, region.baseHeight, centerSplitShiftX);
+			DrawBaseTextureRegion(m_additiveBaseWipeTexture, region.wipeY, region.wipeHeight, centerSplitShiftX);
 		}
 
 		m_invMultiplyTexture.clear(Palette::Black);
 		{
 			const ScopedRenderTarget2D renderTarget(m_invMultiplyTexture);
-			m_invMultiplyBaseTexture(xOffset, 0, halfHighwayTextureSize).draw(xOffset - centerSplitShiftX, 0); // 左側
-			m_invMultiplyBaseTexture(xOffset + halfHighwayTextureSize.x, 0, halfHighwayTextureSize).draw(xOffset + halfHighwayTextureSize.x + centerSplitShiftX, 0); // 右側
+			DrawBaseTextureRegion(m_invMultiplyBaseTexture, region.baseY, region.baseHeight, centerSplitShiftX);
+			DrawBaseTextureRegion(m_invMultiplyBaseWipeTexture, region.wipeY, region.wipeHeight, centerSplitShiftX);
 		}
 	}
 }

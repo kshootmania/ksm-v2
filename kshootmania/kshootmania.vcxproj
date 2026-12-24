@@ -172,6 +172,7 @@
     <ClCompile Include="src\Addon\AutoMuteAddon.cpp" />
     <ClCompile Include="src\Addon\CommonSEAddon.cpp" />
     <ClCompile Include="src\Addon\DisableIMEAddon.cpp" />
+    <ClCompile Include="src\Addon\GlyphPreloadAddon.cpp" />
     <ClCompile Include="src\Common\AssetManagement.cpp" />
     <ClCompile Include="src\Common\Encoding.cpp" />
     <ClCompile Include="src\Common\FrameRateLimit.cpp" />
@@ -215,6 +216,7 @@
     <ClCompile Include="src\MusicGame\Audio\FXChipSE.cpp" />
     <ClCompile Include="src\MusicGame\Audio\LaserSlamSE.cpp" />
     <ClCompile Include="src\MusicGame\Camera\CamPattern\CamPatternMain.cpp" />
+    <ClCompile Include="src\MusicGame\Camera\CamPattern\CamPatternCustom.cpp" />
     <ClCompile Include="src\MusicGame\Camera\CamPattern\CamPatternHalfSpin.cpp" />
     <ClCompile Include="src\MusicGame\Camera\CamPattern\CamPatternSpin.cpp" />
     <ClCompile Include="src\MusicGame\Camera\CamPattern\CamPatternSwing.cpp" />
@@ -238,6 +240,9 @@
     <ClCompile Include="src\MusicGame\Graphics\HUD\TimingAdjustPanel.cpp" />
     <ClCompile Include="src\MusicGame\Graphics\HUD\GaugePanel.cpp" />
     <ClCompile Include="src\MusicGame\Graphics\HUD\MoviePanel.cpp" />
+    <ClCompile Include="src\MusicGame\Graphics\Movie\FullScreenMovie.cpp" />
+    <ClCompile Include="src\MusicGame\Graphics\Movie\MovieFrameReader.cpp" />
+    <ClCompile Include="src\MusicGame\Graphics\Movie\MovieUtils.cpp" />
     <ClCompile Include="src\MusicGame\Graphics\HUD\ScorePanel.cpp" />
     <ClCompile Include="src\MusicGame\Graphics\Jdgline\Jdgline3DGraphics.cpp" />
     <ClCompile Include="src\MusicGame\Graphics\Jdgline\Jdgoverlay3DGraphics.cpp" />
@@ -291,6 +296,7 @@
     <ClCompile Include="src\Scenes\Select\SearchInputDialog.cpp" />
     <ClCompile Include="src\Scenes\Select\SelectChartInfo.cpp" />
     <ClCompile Include="src\Scenes\Select\SelectDifficultyMenu.cpp" />
+    <ClCompile Include="src\Scenes\Select\SelectFolderLoading.cpp" />
     <ClCompile Include="src\Scenes\Select\SelectHighScoreCache.cpp" />
     <ClCompile Include="src\Scenes\Select\SelectMenu.cpp" />
     <ClCompile Include="src\Scenes\Select\SelectMenuCacheDb.cpp" />
@@ -406,6 +412,7 @@
     <ClInclude Include="src\Addon\AutoMuteAddon.hpp" />
     <ClInclude Include="src\Addon\CommonSEAddon.hpp" />
     <ClInclude Include="src\Addon\DisableIMEAddon.hpp" />
+    <ClInclude Include="src\Addon\GlyphPreloadAddon.hpp" />
     <ClInclude Include="src\Common\AssetManagement.hpp" />
     <ClInclude Include="src\Common\CommonDefines.hpp" />
     <ClInclude Include="src\Common\Encoding.hpp" />
@@ -453,6 +460,7 @@
     <ClInclude Include="src\MusicGame\Audio\LaserSlamSE.hpp" />
     <ClInclude Include="src\MusicGame\Camera\CameraMath.hpp" />
     <ClInclude Include="src\MusicGame\Camera\CamPattern\CamPatternMain.hpp" />
+    <ClInclude Include="src\MusicGame\Camera\CamPattern\CamPatternCustom.hpp" />
     <ClInclude Include="src\MusicGame\Camera\CamPattern\CamPatternHalfSpin.hpp" />
     <ClInclude Include="src\MusicGame\Camera\CamPattern\CamPatternSpin.hpp" />
     <ClInclude Include="src\MusicGame\Camera\CamPattern\CamPatternSwing.hpp" />
@@ -475,6 +483,9 @@
     <ClInclude Include="src\MusicGame\Graphics\HUD\TimingAdjustPanel.hpp" />
     <ClInclude Include="src\MusicGame\Graphics\HUD\GaugePanel.hpp" />
     <ClInclude Include="src\MusicGame\Graphics\HUD\MoviePanel.hpp" />
+    <ClInclude Include="src\MusicGame\Graphics\Movie\FullScreenMovie.hpp" />
+    <ClInclude Include="src\MusicGame\Graphics\Movie\MovieFrameReader.hpp" />
+    <ClInclude Include="src\MusicGame\Graphics\Movie\MovieUtils.hpp" />
     <ClInclude Include="src\MusicGame\Graphics\HUD\ScorePanel.hpp" />
     <ClInclude Include="src\MusicGame\Graphics\Jdgline\Jdgline3DGraphics.hpp" />
     <ClInclude Include="src\MusicGame\Graphics\Jdgline\Jdgoverlay3DGraphics.hpp" />
@@ -485,7 +496,6 @@
     <ClInclude Include="src\MusicGame\Judgment\JudgmentDefines.hpp" />
     <ClInclude Include="src\MusicGame\GameDefines.hpp" />
     <ClInclude Include="src\MusicGame\GameMain.hpp" />
-    <ClInclude Include="src\MusicGame\LaneVisibility.hpp" />
     <ClInclude Include="src\MusicGame\ChartToggleTimeline.hpp" />
     <ClInclude Include="src\MusicGame\GameStatus.hpp" />
     <ClInclude Include="src\MusicGame\Judgment\JudgmentHandler.hpp" />
@@ -533,6 +543,7 @@
     <ClInclude Include="src\Scenes\Select\MenuItem\SelectMenuBackToFolderItem.hpp" />
     <ClInclude Include="src\Scenes\Select\SelectSceneSearchParams.hpp" />
     <ClInclude Include="src\Scenes\Select\SearchInputDialog.hpp" />
+    <ClInclude Include="src\Scenes\Select\SelectFolderLoading.hpp" />
     <ClInclude Include="src\Scenes\Select\MenuItem\SelectMenuCourseItem.hpp" />
     <ClInclude Include="src\Scenes\Select\MenuItem\SelectMenuCoursesFolderItem.hpp" />
     <ClInclude Include="src\Scenes\Select\MenuItem\SelectMenuDirFolderItem.hpp" />

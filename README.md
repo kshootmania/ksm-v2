@@ -12,7 +12,7 @@ K-Shoot MANIA v2
 
 ## KSON editor comment commands
 
-The three effects below can be triggered by timed KSON editor comments.
+The two effects below can be triggered by timed KSON editor comments.
 Add a complete `command=duration` line to a comment at the desired chart position:
 
 ```json
@@ -21,8 +21,8 @@ Add a complete `command=duration` line to a comment at the desired chart positio
     "comment": [
       [0, "ui_toggle=50"],
       [960, "ui_toggle=50"],
-      [1920, "lane_toggle=50\ncolor_invert=50"],
-      [2880, "lane_toggle=50\ncolor_invert=50"]
+      [1920, "color_invert=50"],
+      [2880, "color_invert=50"]
     ]
   }
 }
@@ -34,26 +34,14 @@ Spaces around the command and `=` are allowed. Ordinary memo lines and invalid d
 Comments remain editor comments when saved. Existing KSH body options and KSON `compat.ksh_unknown.option` commands are also supported.
 A valid explicit option takes precedence over comments for the same command at the same pulse, preventing duplicate toggles.
 
-## Effect: lane_toggle
-
-The chart body supports USC-compatible `lane_toggle=<duration>` commands.
-Each command alternates between a translucent dark-gray lane background and the original lane skin, with a wipe from the far end of the lane.
-The toggled background uses dark gray (#404040) at 40% opacity, allowing the background to remain visible through the lane. Center-split lanes retain their separated shape.
-Notes, measure lines, judgment effects, and scoring remain active.
-
-The duration is measured in 1/192 of a whole note, using the BPM at the command position.
-For example, `lane_toggle=50` takes approximately 0.521 seconds at 120 BPM; the next `lane_toggle=50` restores the original lane skin.
-Use `lane_toggle=0` for an immediate change. Place commands before the note row where the transition should begin.
-The same commands are supported in KSON charts through `compat.ksh_unknown.option.lane_toggle`.
-
 ## Effect: color_invert
 
 Place `color_invert=<duration>` before a note row to toggle color inversion.
 The inverted area expands as a circle from the exact center of the screen; the next command shrinks it back toward the center.
 Backgrounds, lanes, and BT notes are inverted. FX chip notes (including key-sound chips), FX long notes, HUD, judgment indicators, laser notes, and laser cursors retain their original colors.
 
-Timing uses the same units and event BPM as `lane_toggle`: `color_invert=50` takes approximately 0.521 seconds at 120 BPM.
-Use `color_invert=0` for an immediate toggle. Both commands operate independently and support seeking and playback speed changes.
+Duration is measured in 1/192 of a whole note at the BPM where the command occurs. At 120 BPM, `color_invert=50` takes approximately 0.521 seconds.
+Use `color_invert=0` for an immediate toggle.
 KSON charts can use `compat.ksh_unknown.option.color_invert`.
 
 ## Effect: ui_toggle
@@ -63,7 +51,7 @@ Song information and score slide upward, the gauge slides right, and bottom HUD 
 The movie panel and mouse Back button slide left. Opacity is not changed by this effect.
 Combo numbers, judgment feedback, achievement messages, the lane, and notes remain visible and gameplay continues.
 
-Timing matches `lane_toggle` and `color_invert`: `ui_toggle=50` takes approximately 0.521 seconds at 120 BPM; `ui_toggle=0` changes the position immediately.
+This effect uses the same timing units as `color_invert`. At 120 BPM, `ui_toggle=50` takes approximately 0.521 seconds. Use `ui_toggle=0` for an immediate toggle.
 The commands are independent. Seeking, pausing, and playback speed changes use the same chart time calculation.
 KSON charts can use `compat.ksh_unknown.option.ui_toggle`.
 

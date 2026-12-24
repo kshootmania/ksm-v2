@@ -114,7 +114,7 @@ namespace MusicGame
 			return notes;
 		}
 
-		// カメラエフェクトの左右反転(手動傾き/回転/半回転/ばね/zoom_side)
+		// カメラエフェクトの左右反転
 		void InvertCameraEffects(kson::CameraInfo& camera)
 		{
 			// 手動傾き左右反転
@@ -145,6 +145,27 @@ namespace MusicGame
 				value.v.vf = -value.v.vf;
 			}
 
+			// rotation_deg_highway左右反転
+			for (auto& [pulse, value] : camera.cam.body.rotationDegHighway)
+			{
+				value.v.v = -value.v.v;
+				value.v.vf = -value.v.vf;
+			}
+
+			// rotation_deg_jdgline左右反転
+			for (auto& [pulse, value] : camera.cam.body.rotationDegJdgline)
+			{
+				value.v.v = -value.v.v;
+				value.v.vf = -value.v.vf;
+			}
+
+			// rotation_deg_layer左右反転
+			for (auto& [pulse, value] : camera.cam.body.rotationDegLayer)
+			{
+				value.v.v = -value.v.v;
+				value.v.vf = -value.v.vf;
+			}
+
 			// 回転エフェクト左右反転
 			for (auto& [pulse, spin] : camera.cam.pattern.laser.slamEvent.spin)
 			{
@@ -161,6 +182,15 @@ namespace MusicGame
 			for (auto& [pulse, swing] : camera.cam.pattern.laser.slamEvent.swing)
 			{
 				swing.d = -swing.d;
+			}
+
+			// カスタム視点パターン左右反転
+			for (auto& [name, customEvents] : camera.cam.pattern.laser.slamEvent.custom)
+			{
+				for (auto& [pulse, custom] : customEvents)
+				{
+					custom.d = -custom.d;
+				}
 			}
 		}
 	}
@@ -191,7 +221,7 @@ namespace MusicGame
 		}
 	}
 
-	Array<std::size_t> MakeSRandomNoteLanes(const kson::ChartData& chartData, double playbackSpeed)
+	Array<std::size_t> MakeSRandomNoteLanes(const kson::ChartData& chartData, double playbackSpeed, const std::array<bool, kNumSRandomLanesSZ>& laneEnabled)
 	{
 		const Array<SRandomNoteRef> notes = EnumerateSRandomNotes(chartData);
 		const kson::TimingCache timingCache = kson::CreateTimingCache(chartData.beat);
@@ -224,7 +254,7 @@ namespace MusicGame
 			Array<std::size_t> freeLanes;
 			for (std::size_t laneIdx = 0U; laneIdx < kNumSRandomLanesSZ; ++laneIdx)
 			{
-				if (occupiedUntil[laneIdx] <= y)
+				if (laneEnabled[laneIdx] && occupiedUntil[laneIdx] <= y)
 				{
 					freeLanes.push_back(laneIdx);
 				}
@@ -233,6 +263,13 @@ namespace MusicGame
 
 			for (std::size_t i = groupBegin; i < groupEnd; ++i)
 			{
+				if (!laneEnabled[notes[i].laneIdx])
+				{
+					// 対象外のレーンのノーツは元の位置のまま
+					noteLanes.push_back(notes[i].laneIdx);
+					continue;
+				}
+
 				// 秒数しきい値で縦連を避ける
 				std::size_t chosenIdxInFreeLanes = freeLanes.size();
 				for (std::size_t j = 0U; j < freeLanes.size(); ++j)
@@ -328,5 +365,32 @@ namespace MusicGame
 			}
 		}
 		return destinations;
+	}
+
+	std::array<HashSet<kson::Pulse>, kNumSRandomLanesSZ> MakeFXChipKeySoundPulses(const kson::KeySoundInvokeListFX& chipEvent, const std::array<kson::ByPulse<std::size_t>, kson::kNumFXLanesSZ>* pFXNoteDestinations)
+	{
+		std::array<HashSet<kson::Pulse>, kNumSRandomLanesSZ> pulses;
+		for (const auto& [filename, lanes] : chipEvent)
+		{
+			for (std::size_t fxLaneIdx = 0U; fxLaneIdx < kson::kNumFXLanesSZ; ++fxLaneIdx)
+			{
+				for (const auto& [y, keySound] : lanes[fxLaneIdx])
+				{
+					std::size_t laneIdx = kson::kNumBTLanesSZ + fxLaneIdx;
+					if (pFXNoteDestinations != nullptr)
+					{
+						const auto itr = (*pFXNoteDestinations)[fxLaneIdx].find(y);
+						if (itr == (*pFXNoteDestinations)[fxLaneIdx].end())
+						{
+							// 対応するノーツがないキー音は対象外
+							continue;
+						}
+						laneIdx = itr->second;
+					}
+					pulses[laneIdx].insert(y);
+				}
+			}
+		}
+		return pulses;
 	}
 }

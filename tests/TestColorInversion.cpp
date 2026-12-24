@@ -1,7 +1,6 @@
 #include <catch2/catch.hpp>
 #include <sstream>
 #include "MusicGame/ChartToggleTimeline.hpp"
-#include "MusicGame/LaneVisibility.hpp"
 #include "kson/IO/KshIO.hpp"
 #include "kson/IO/KsonIO.hpp"
 
@@ -18,7 +17,7 @@ namespace
 	}
 }
 
-TEST_CASE("Color inversion expands and contracts with the lane_toggle time unit", "[ColorInversion]")
+TEST_CASE("Color inversion expands and contracts using 1/192 of a whole note", "[ColorInversion]")
 {
 	const auto chart = LoadColorInvertKsh();
 	REQUIRE(chart.error == kson::ErrorType::None);
@@ -33,19 +32,6 @@ TEST_CASE("Color inversion expands and contracts with the lane_toggle time unit"
 	REQUIRE(inversion.valueAt(2.0 + duration) == Approx(0.0).margin(1e-12));
 	REQUIRE(chart.note.bt[0].size() == 1);
 	REQUIRE(chart.note.bt[1].size() == 1);
-}
-
-TEST_CASE("Lane hiding and color inversion are independent chart commands", "[ColorInversion]")
-{
-	auto chart = LoadColorInvertKsh();
-	chart.compat.kshUnknown.option["lane_toggle"] = { { 480, "0" } };
-	const auto cache = kson::CreateTimingCache(chart.beat);
-	const MusicGame::LaneVisibility lane(chart, cache);
-	const MusicGame::ChartToggleTimeline inversion(chart, cache, "color_invert");
-	REQUIRE(lane.hiddenRatioAt(0.75) == 0.0);
-	REQUIRE(inversion.valueAt(0.75) == 1.0);
-	REQUIRE(lane.hiddenRatioAt(3.0) == 1.0);
-	REQUIRE(inversion.valueAt(3.0) == 0.0);
 }
 
 TEST_CASE("KSON preserves color inversion commands and their transition timing", "[ColorInversion]")

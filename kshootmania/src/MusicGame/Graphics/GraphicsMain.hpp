@@ -8,6 +8,7 @@
 #include "HUD/AchievementPanel.hpp"
 #include "HUD/LaserApproachIndicator.hpp"
 #include "HUD/MoviePanel.hpp"
+#include "Movie/FullScreenMovie.hpp"
 #include "MusicGame/GameStatus.hpp"
 #include "MusicGame/ViewStatus.hpp"
 #include "MusicGame/Scroll/HighwayScroll.hpp"
@@ -45,6 +46,7 @@ namespace MusicGame::Graphics
 		const Mat4x4 m_bgTransform;
 		std::array<Array<Texture>, 2> m_layerFrameTextures;
 		const Mat4x4 m_layerTransform;
+		const Mat4x4 m_bgDimmerTransform;
 
 		Highway3DGraphics m_highway3DGraphics;
 
@@ -62,6 +64,9 @@ namespace MusicGame::Graphics
 		AchievementPanel m_achievementPanel;
 		LaserApproachIndicator m_laserApproachIndicator;
 		MoviePanel m_moviePanel;
+		FullScreenMovie m_fullScreenMovie;
+		const Mat4x4 m_fullScreenMovieTransform;
+		const kson::KshMovieInfo m_movieInfo;
 
 		const PlayOption m_playOption;
 
@@ -73,8 +78,12 @@ namespace MusicGame::Graphics
 
 		void drawLayer(const kson::ChartData& chartData, const GameStatus& gameStatus, const ViewStatus& viewStatus) const;
 
+		void drawFullScreenMovie(const ViewStatus& viewStatus) const;
+
+		void drawBGDimmer() const;
+
 	public:
-		explicit GraphicsMain(const kson::ChartData& chartData, const kson::TimingCache& timingCache, FilePathView parentPath, const PlayOption& playOption);
+		explicit GraphicsMain(const kson::ChartData& chartData, const kson::TimingCache& timingCache, const std::array<HashSet<kson::Pulse>, kNumSRandomLanesSZ>& fxChipKeySoundPulses, FilePathView parentPath, const PlayOption& playOption);
 
 		void prepareMovie(double globalOffsetSec);
 

@@ -56,20 +56,16 @@ TEST_CASE("UI slides can seek, pause, and reverse in the middle of a transition"
 	REQUIRE(ui.valueAt(-1.0) == 0.0);
 }
 
-TEST_CASE("UI toggles operate independently of lane visibility and color inversion", "[UIToggle]")
+TEST_CASE("UI toggles operate independently of color inversion", "[UIToggle]")
 {
 	auto chart = LoadUIToggleKsh();
-	chart.compat.kshUnknown.option["lane_toggle"] = { { 480, "0" } };
 	chart.compat.kshUnknown.option["color_invert"] = { { 480, "0" } };
 	const auto cache = kson::CreateTimingCache(chart.beat);
 	const MusicGame::ChartToggleTimeline ui(chart, cache, "ui_toggle");
-	const MusicGame::ChartToggleTimeline lane(chart, cache, "lane_toggle");
 	const MusicGame::ChartToggleTimeline color(chart, cache, "color_invert");
 	REQUIRE(ui.valueAt(0.75) == 1.0);
-	REQUIRE(lane.valueAt(0.75) == 0.0);
 	REQUIRE(color.valueAt(0.75) == 0.0);
 	REQUIRE(ui.valueAt(3.0) == 0.0);
-	REQUIRE(lane.valueAt(3.0) == 1.0);
 	REQUIRE(color.valueAt(3.0) == 1.0);
 }
 

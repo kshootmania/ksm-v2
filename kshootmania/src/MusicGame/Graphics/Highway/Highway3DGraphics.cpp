@@ -8,6 +8,7 @@ namespace MusicGame::Graphics
 	namespace
 	{
 		constexpr StringView kShineEffectTextureFilename = U"lanelight.gif";
+		constexpr StringView kShineEffectWipeTextureFilename = U"lanelight_wipe.gif";
 		constexpr StringView kBarLineTextureFilename = U"bline.gif";
 
 		// カメラ座標と判定ラインを線で結んだ場合の垂直からの角度
@@ -48,9 +49,11 @@ namespace MusicGame::Graphics
 		}
 	}
 
-	Highway3DGraphics::Highway3DGraphics()
+	Highway3DGraphics::Highway3DGraphics(const kson::ChartData& chartData, const std::array<HashSet<kson::Pulse>, kNumSRandomLanesSZ>& fxChipKeySoundPulses)
 		: m_shineEffectTexture(TextureAsset(kShineEffectTextureFilename))
+		, m_shineEffectWipeTexture(TextureAsset(kShineEffectWipeTextureFilename))
 		, m_barLineTexture(TextureAsset(kBarLineTextureFilename))
+		, m_buttonNoteGraphics(chartData, fxChipKeySoundPulses)
 		, m_meshData(MeshData::Grid({ 0.0, 0.0, 0.0 }, kHighwayPlaneSizeWide, 1, 1, { 1.0f - kUVShrinkX, 1.0f - kUVShrinkY }, { kUVShrinkX / 2, kUVShrinkY / 2 }))
 		, m_mesh(m_meshData) // DynamicMesh::fill()で頂点データの配列サイズが動的に変更される訳ではないのでこの初期化は必須
 	{
@@ -68,7 +71,7 @@ namespace MusicGame::Graphics
 		{
 			// KSHバージョン167未満の場合、zoom_topは移動として扱う
 			// HSP版: https://github.com/kshootmania/ksm-v1/blob/ea05374a3ece796612b29d927cb3c6f5aabb266e/src/scene/play/play_draw_frame.hsp#L828-L841
-			const float legacyZoomTop = static_cast<float>(camStatus.zoomTop);
+			const float legacyZoomTop = static_cast<float>(Camera::ScaledLegacyZoomTop(camStatus.zoomTop));
 			const float heightRatio = kPlaneHeightBelowJdgline / kPlaneHeightAboveJdgline; // sr/lr
 
 			m_meshData.vertices[0].pos.y = -legacyZoomTop * 100 * Sin(kCameraToJdglineRadians); // 奥の辺 上方向
@@ -116,7 +119,7 @@ namespace MusicGame::Graphics
 
 	void Highway3DGraphics::draw2D(const kson::ChartData& chartData, const std::array<HashSet<kson::Pulse>, kson::kNumLaserLanesSZ>& laserCurvedPulses, const PlayOption& playOption, const kson::TimingCache& timingCache, const GameStatus& gameStatus, const ViewStatus& viewStatus, const Scroll::HighwayScrollContext& highwayScrollContext) const
 	{
-		m_renderTexture.drawBaseTexture(viewStatus.camStatus.centerSplit);
+		m_renderTexture.drawBaseTexture(viewStatus.camStatus.centerSplit, viewStatus.camStatus.highwayWipe);
 
 		{
 			const ScopedRenderTarget2D renderTarget(m_renderTexture.additiveTexture());
@@ -127,30 +130,46 @@ namespace MusicGame::Graphics
 
 			// 光沢エフェクトを描画
 			{
-
 				const double rate = MathUtils::WrappedFmod(gameStatus.currentTimeSec, kShineEffectLoopSec) / kShineEffectLoopSec;
 				const Vec2 position = kShineEffectPositionOffset + kShineEffectPositionDiff * rate;
-				if (isCenterSplitUsed)
+				const auto fnDraw = [&](const Texture& texture, int32 regionY, int32 regionHeight)
 				{
-					// center_split使用時は左右に分割して描画
-					const Size halfSize = { m_shineEffectTexture.width() / 2, m_shineEffectTexture.height() };
-					for (int32 i = 0; i < kNumShineEffects; ++i)
+					if (regionHeight <= 0)
 					{
-						m_shineEffectTexture(0, 0, halfSize).draw(Vec2::Right(-centerSplitShiftX) + position + kShineEffectPositionDiff * i);
-						m_shineEffectTexture(halfSize.x, 0, halfSize).draw(Vec2::Right(halfSize.x + centerSplitShiftX) + position + kShineEffectPositionDiff * i);
+						return;
 					}
-				}
-				else
-				{
-					// center_split不使用時はそのまま描画
-					for (int32 i = 0; i < kNumShineEffects; ++i)
-					{
-						m_shineEffectTexture.draw(position + kShineEffectPositionDiff * i);
-					}
-				}
-			}
 
-			m_renderTexture.applyLaneToggle(viewStatus.laneHiddenRatio, viewStatus.camStatus.centerSplit);
+					const double halfWidth = texture.width() / 2;
+					for (int32 i = 0; i < kNumShineEffects; ++i)
+					{
+						// 範囲からはみ出す部分は描画しない
+						const Vec2 texturePosition = position + kShineEffectPositionDiff * i;
+						const double top = Max(texturePosition.y, static_cast<double>(regionY));
+						const double bottom = Min(texturePosition.y + texture.height(), static_cast<double>(regionY + regionHeight));
+						if (top >= bottom)
+						{
+							continue;
+						}
+						const double srcY = top - texturePosition.y;
+						const double height = bottom - top;
+
+						if (isCenterSplitUsed)
+						{
+							// center_split使用時は左右に分割して描画
+							texture(0, srcY, halfWidth, height).draw(texturePosition.x - centerSplitShiftX, top);
+							texture(halfWidth, srcY, halfWidth, height).draw(texturePosition.x + halfWidth + centerSplitShiftX, top);
+						}
+						else
+						{
+							texture(0, srcY, texture.width(), height).draw(texturePosition.x, top);
+						}
+					}
+				};
+
+				const HighwayWipeRegion region = CalcHighwayWipeRegion(viewStatus.camStatus.highwayWipe);
+				fnDraw(m_shineEffectTexture, region.baseY, region.baseHeight);
+				fnDraw(m_shineEffectWipeTexture, region.wipeY, region.wipeHeight);
+			}
 
 			// 小節線を描画
 			{
@@ -194,8 +213,7 @@ namespace MusicGame::Graphics
 				m_fxRenderTexture.emplace(kHighwayTextureSizeWide);
 			}
 			m_fxRenderTexture->clear(kTransparent);
-			m_buttonNoteGraphics.drawUninvertedFX(chartData, gameStatus, viewStatus, playOption, highwayScrollContext, *m_fxRenderTexture);
-			m_buttonNoteGraphics.drawBT(chartData, gameStatus, viewStatus, playOption, highwayScrollContext, m_renderTexture);
+			m_buttonNoteGraphics.drawWithSeparateFX(chartData, gameStatus, viewStatus, playOption, highwayScrollContext, m_renderTexture, *m_fxRenderTexture);
 		}
 		else
 		{

@@ -1,7 +1,6 @@
 #include <catch2/catch.hpp>
 #include <sstream>
 #include "MusicGame/ChartToggleTimeline.hpp"
-#include "MusicGame/LaneVisibility.hpp"
 #include "kson/IO/KsonIO.hpp"
 
 namespace
@@ -12,21 +11,21 @@ namespace
 			"format_version": 1,
 			"beat": { "bpm": [[0, 120.0]], "time_sig": [[0, [4, 4]]] },
 			"editor": { "comment": [
-				[240, "ui_toggle=50\nlane_toggle=50\ncolor_invert=50"],
-				[1200, "ui_toggle=50\nlane_toggle=50\ncolor_invert=50"]
+				[240, "ui_toggle=50\ncolor_invert=50"],
+				[1200, "ui_toggle=50\ncolor_invert=50"]
 			] }
 		})" };
 		return kson::LoadKsonChartData(stream);
 	}
 }
 
-TEST_CASE("KSON editor comments trigger all three effects at their comment pulse", "[CommentCommands]")
+TEST_CASE("KSON editor comments trigger both effects at their comment pulse", "[CommentCommands]")
 {
 	const auto chart = LoadCommentCommandKson();
 	REQUIRE(chart.error == kson::ErrorType::None);
 	REQUIRE(chart.compat.kshUnknown.option.empty());
 	const auto cache = kson::CreateTimingCache(chart.beat);
-	for (const auto* name : { "ui_toggle", "lane_toggle", "color_invert" })
+	for (const auto* name : { "ui_toggle", "color_invert" })
 	{
 		INFO(name);
 		const MusicGame::ChartToggleTimeline timeline(chart, cache, name);
@@ -38,19 +37,17 @@ TEST_CASE("KSON editor comments trigger all three effects at their comment pulse
 		REQUIRE(timeline.valueAt(2.5 + duration / 2) == Approx(0.5));
 		REQUIRE(timeline.valueAt(3.5) == 0.0);
 	}
-	const MusicGame::LaneVisibility lane(chart, cache);
-	REQUIRE(lane.hiddenRatioAt(1.5) == 1.0);
 }
 
 TEST_CASE("Comment commands support whitespace, CRLF, and separate comments at one pulse", "[CommentCommands]")
 {
 	auto chart = LoadCommentCommandKson();
 	chart.editor.comment = {
-		{ 0, "  \tui_toggle \t= 0 \r\n\r\n Notes for the chart\r\n lane_toggle=0\t " },
+		{ 0, "  \tui_toggle \t= 0 \r\n\r\n Notes for the chart\r\n" },
 		{ 0, " color_invert = 0 " },
 	};
 	const auto cache = kson::CreateTimingCache(chart.beat);
-	for (const auto* name : { "ui_toggle", "lane_toggle", "color_invert" })
+	for (const auto* name : { "ui_toggle", "color_invert" })
 	{
 		const MusicGame::ChartToggleTimeline timeline(chart, cache, name);
 		REQUIRE(timeline.valueAt(0.0) == 1.0);
@@ -66,7 +63,7 @@ TEST_CASE("Memo text, examples, unknown names, and malformed durations do not ex
 		"ui_toggle=4294967296\nui_toggle=50ms\nui_toggle=50 # memo\n"
 		"ui_toggle=0=color_invert=0\nother_command=0\n" } };
 	const auto cache = kson::CreateTimingCache(chart.beat);
-	for (const auto* name : { "ui_toggle", "lane_toggle", "color_invert" })
+	for (const auto* name : { "ui_toggle", "color_invert" })
 	{
 		const MusicGame::ChartToggleTimeline timeline(chart, cache, name);
 		REQUIRE(timeline.valueAt(100.0) == 0.0);
@@ -79,7 +76,7 @@ TEST_CASE("Executing comments preserves their text and KSON save round trips", "
 	const auto originalComments = chart.editor.comment;
 	const auto originalOptions = chart.compat.kshUnknown.option;
 	const auto cache = kson::CreateTimingCache(chart.beat);
-	for (const auto* name : { "ui_toggle", "lane_toggle", "color_invert" })
+	for (const auto* name : { "ui_toggle", "color_invert" })
 	{
 		const MusicGame::ChartToggleTimeline timeline(chart, cache, name);
 		REQUIRE(timeline.valueAt(1.5) == 1.0);

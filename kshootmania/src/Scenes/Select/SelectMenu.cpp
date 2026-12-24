@@ -20,10 +20,55 @@
 #include "NocoExtensions/NocoUtils.hpp"
 #include "RuntimeConfig.hpp"
 #include "SelectMenuCacheDb.hpp"
+#include "SelectFolderLoading.hpp"
 #include "UI/MouseMenuUtils.hpp"
 
 namespace
 {
+	// フォルダの読み込みを複数フレームに分けるまでの時間
+	constexpr Duration kFolderLoadingSyncTimeLimit = 1s;
+
+	// ジャケット画像のSpriteが縮小したテクスチャの選択に使う描画時の情報
+	struct JacketDrawInfo
+	{
+		SizeF drawSize;
+		noco::PreserveAspectYN preserveAspect;
+	};
+
+	// 指定したタグのSubCanvas内のジャケット画像のSpriteから描画時の情報を取得(SubCanvasがまだ読み込まれていない場合はnone)
+	Optional<JacketDrawInfo> GetJacketDrawInfo(noco::Canvas& canvas, StringView subCanvasTag)
+	{
+		const auto pNode = NocoUtils::GetSubCanvasNodeByName(&canvas, subCanvasTag, U"JacketImage");
+		if (pNode == nullptr)
+		{
+			return none;
+		}
+		const auto pSprite = pNode->getComponent<noco::Sprite>();
+		if (pSprite == nullptr)
+		{
+			return none;
+		}
+
+		// 画面上の描画サイズ(拡大縮小などの変換を反映したもの)
+		const Quad& quad = pNode->transformedQuad();
+		const SizeF drawSize{ quad.p0.distanceFrom(quad.p1), quad.p0.distanceFrom(quad.p3) };
+		if (drawSize.x <= 0.0 || drawSize.y <= 0.0)
+		{
+			return none;
+		}
+
+		return JacketDrawInfo{ .drawSize = drawSize, .preserveAspect = noco::PreserveAspectYN{ pSprite->preserveAspect().defaultValue() } };
+	}
+
+	void PreloadJacketTexture(FilePathView jacketFilePath, const JacketDrawInfo& drawInfo)
+	{
+		if (jacketFilePath.isEmpty())
+		{
+			return;
+		}
+		noco::Asset::PrewarmDownscaledTextureAsync(jacketFilePath, drawInfo.drawSize, drawInfo.preserveAspect);
+	}
+
 	// 押下された項目のSubCanvasタグと項目の相対位置の対応関係
 	const HashTable<String, int32> kSubCanvasTagToItemDelta = {
 		{ U"top4", -4 },
@@ -147,6 +192,35 @@ namespace
 	bool IsSpecialPathFavorite(StringView specialPath)
 	{
 		return !specialPath.isEmpty() && specialPath[0] == kFavFolderSpecialPathPrefix;
+	}
+
+	// Allフォルダの対象となる全フォルダを取得
+	Array<FilePath> GetAllFolderDirectories()
+	{
+		const Array<FilePath> searchPaths = {
+			FsUtils::SongsDirectoryPath(), // TODO: 設定可能にする
+		};
+
+		Array<FilePath> allFolderDirectories;
+		for (const auto& path : searchPaths)
+		{
+			allFolderDirectories.append(GetSubDirectories(path).map([](FilePathView p) { return FileSystem::FullPath(p); }));
+		}
+		return allFolderDirectories;
+	}
+
+	// config.iniに保存されたフォルダ(songsフォルダからの相対パス)のフルパスを取得(受け付けないパスの場合はnone)
+	Optional<FilePath> SavedDirectoryFullPath(StringView savedDirectory)
+	{
+		// 絶対パスや..を含むパスは受け付けない
+		const bool isInvalidPath = savedDirectory.starts_with(U'/') || savedDirectory.starts_with(U'\\') || savedDirectory.includes(U':') || savedDirectory.includes(U"..");
+		if (savedDirectory.isEmpty() || isInvalidPath)
+		{
+			return none;
+		}
+
+		// songsフォルダからの相対パスなので結合
+		return FileSystem::PathAppend(FsUtils::SongsDirectoryPath(), savedDirectory);
 	}
 
 	// songsディレクトリ配下の.favファイルを列挙
@@ -416,7 +490,9 @@ namespace
 			// 譜面項目を追加
 			for (const auto& chartInfo : charts)
 			{
-				const FilePath chartDir = FileSystem::ParentPath(chartInfo.filePath);
+				const FilePath chartDir = chartInfo.chartInfo != nullptr
+					? chartInfo.chartInfo->parentPath()
+					: FileSystem::ParentPath(chartInfo.filePath);
 				auto item = chartInfo.chartInfo != nullptr
 					? std::make_unique<SelectMenuLevelSongItem>(chartInfo.chartInfo, chartDir, chartInfo.difficultyIdx)
 					: std::make_unique<SelectMenuLevelSongItem>(chartInfo.filePath, chartDir, chartInfo.difficultyIdx);
@@ -446,7 +522,7 @@ namespace
 	}
 }
 
-bool SelectMenu::openDirectory(FilePathView directoryPath, PlaySeYN playSe, RefreshSongPreviewYN refreshSongPreview, SaveToConfigIniYN saveToConfigIni)
+bool SelectMenu::openDirectory(FilePathView directoryPath, PlaySeYN playSe, RefreshSongPreviewYN refreshSongPreview, SaveToConfigIniYN saveToConfigIni, CheckFileChangesYN checkFileChanges)
 {
 	if (playSe)
 	{
@@ -457,11 +533,11 @@ bool SelectMenu::openDirectory(FilePathView directoryPath, PlaySeYN playSe, Refr
 	bool result = false;
 	if (m_folderState.sortMode == SelectFolderState::SortMode::kLevel)
 	{
-		result = openDirectoryWithLevelSort(directoryPath);
+		result = openDirectoryWithLevelSort(directoryPath, checkFileChanges);
 	}
 	else
 	{
-		result = openDirectoryWithNameSort(directoryPath);
+		result = openDirectoryWithNameSort(directoryPath, checkFileChanges);
 	}
 
 	if (!result)
@@ -496,7 +572,7 @@ bool SelectMenu::openDirectory(FilePathView directoryPath, PlaySeYN playSe, Refr
 	return true;
 }
 
-bool SelectMenu::openDirectoryWithNameSort(FilePathView directoryPath)
+bool SelectMenu::openDirectoryWithNameSort(FilePathView directoryPath, CheckFileChangesYN checkFileChanges)
 {
 	using Unicode::FromUTF8;
 
@@ -523,7 +599,7 @@ bool SelectMenu::openDirectoryWithNameSort(FilePathView directoryPath)
 			}
 		}
 
-		const Array<SelectCachedSongEntry> cachedSongEntries = SelectMenuCacheDb::LoadDirectoryForNameSort(directoryPath, false);
+		const Array<SelectCachedSongEntry> cachedSongEntries = SelectMenuCacheDb::LoadDirectoryForNameSort(directoryPath, false, checkFileChanges.getBool());
 		FilePath currentSectionPath;
 		for (const auto& entry : cachedSongEntries)
 		{
@@ -647,6 +723,113 @@ void SelectMenu::refreshContentCanvasParams()
 			pItem->setCanvasParamsTopBottom(m_eventContext, *m_selectSceneCanvas, difficultyIdx, U"bottom{}"_fmt(bottomIdx));
 		}
 	}
+
+	preloadJacketTextures(difficultyIdx);
+	preloadGlyphs(difficultyIdx);
+}
+
+void SelectMenu::refreshTranslitFadeRates()
+{
+	static const Array<String> kSubCanvasTags = { U"center", U"top1", U"top2", U"top3", U"top4", U"bottom1", U"bottom2", U"bottom3" };
+	static const Array<std::pair<String, String>> kTranslitParamPairs = {
+		{ U"titleTranslit", U"titleTranslitFadeRate" },
+		{ U"artistTranslit", U"artistTranslitFadeRate" },
+	};
+
+	const double fadeRate = ISelectMenuItem::TranslitFadeRateNow();
+	for (const auto& tag : kSubCanvasTags)
+	{
+		const auto pSubCanvas = m_selectSceneCanvas->getSubCanvasByTag(tag);
+		if (pSubCanvas == nullptr)
+		{
+			continue;
+		}
+		const auto pCanvas = pSubCanvas->canvas();
+		if (pCanvas == nullptr)
+		{
+			continue;
+		}
+		for (const auto& [textParamName, fadeRateParamName] : kTranslitParamPairs)
+		{
+			// 英字表記の文字列が設定されている項目のみフェードさせる(設定されていない項目は進行度0のまま)
+			const Optional<String> translitText = pCanvas->paramValueAsOpt<String>(textParamName);
+			if (translitText.has_value() && !translitText->isEmpty())
+			{
+				pCanvas->setParamValue(fadeRateParamName, fadeRate);
+			}
+		}
+	}
+}
+
+void SelectMenu::preloadJacketTextures(int32 difficultyIdx)
+{
+	// 表示されなくなった項目の読み込みが先に実行されないよう、未開始の読み込みは取り消してカーソルに近い順に要求し直す
+	noco::Asset::CancelPendingAsyncTextureLoads();
+
+	const Optional<JacketDrawInfo> centerDrawInfo = GetJacketDrawInfo(*m_selectSceneCanvas, U"center");
+	const Optional<JacketDrawInfo> topBottomDrawInfo = GetJacketDrawInfo(*m_selectSceneCanvas, U"top1");
+
+	const auto preloadCenter = [&](int32 idx)
+	{
+		if (const auto pItem = m_menu.atCyclic(idx).get(); pItem != nullptr && centerDrawInfo.has_value())
+		{
+			PreloadJacketTexture(pItem->jacketFilePathCenter(difficultyIdx), *centerDrawInfo);
+		}
+	};
+	const auto preloadTopBottom = [&](int32 idx)
+	{
+		if (const auto pItem = m_menu.atCyclic(idx).get(); pItem != nullptr && topBottomDrawInfo.has_value())
+		{
+			PreloadJacketTexture(pItem->jacketFilePathTopBottom(difficultyIdx), *topBottomDrawInfo);
+		}
+	};
+
+	// 要求した順に読み込まれるため、表示中の項目から順に要求する
+	const int32 cursor = m_menu.cursor();
+	preloadCenter(cursor);
+	for (int32 i = 1; i <= Max(kNumTopItems, kNumBottomItems); ++i)
+	{
+		if (i <= kNumTopItems)
+		{
+			preloadTopBottom(cursor - i);
+		}
+		if (i <= kNumBottomItems)
+		{
+			preloadTopBottom(cursor + i);
+		}
+	}
+
+	// 次に中央へ来る項目は、中央の描画サイズでも読み込んでおく
+	preloadCenter(cursor - 1);
+	preloadCenter(cursor + 1);
+
+	// 表示範囲の外側の項目
+	for (int32 i = 1; i <= kNumJacketPreloadItems; ++i)
+	{
+		preloadTopBottom(cursor - kNumTopItems - i);
+		preloadTopBottom(cursor + kNumBottomItems + i);
+	}
+}
+
+void SelectMenu::preloadGlyphs(int32 difficultyIdx)
+{
+	// 表示されなくなった項目の文字が先に生成されないよう、未生成の要求は取り消してカーソルに近い順に要求し直す
+	GlyphPreloadAddon::CancelPendingRequests();
+
+	const auto request = [&](int32 idx)
+	{
+		if (const auto pItem = m_menu.atCyclic(idx).get())
+		{
+			pItem->requestGlyphPreload(difficultyIdx);
+		}
+	};
+
+	const int32 cursor = m_menu.cursor();
+	for (int32 i = 1; i <= kNumGlyphPreloadItems; ++i)
+	{
+		request(cursor - kNumTopItems - i);
+		request(cursor + kNumBottomItems + i);
+	}
 }
 
 void SelectMenu::refreshSongPreview()
@@ -695,10 +878,36 @@ SelectMenu::SelectMenu(
 	: m_eventContext
 		{
 			.fnMoveToPlayScene = [fnMoveToPlayScene](FilePath path, MusicGame::IsAutoPlayYN isAutoPlay, const Optional<CoursePlayState>& courseState) { fnMoveToPlayScene(path, isAutoPlay, courseState); },
-			.fnOpenDirectory = [this](FilePath path) { openDirectory(path, PlaySeYN::Yes); },
-			.fnOpenAllFolder = [this]() { openAllFolder(PlaySeYN::Yes); },
-			.fnOpenFavoriteFolder = [this](FilePath specialPath) { openFavoriteFolder(specialPath, PlaySeYN::Yes); },
-			.fnOpenCoursesFolder = [this]() { openCoursesFolder(PlaySeYN::Yes); },
+			.fnOpenDirectory = [this](FilePath path)
+			{
+				m_folderSelectSe.play();
+				openFolderAfterLoading(
+					{ path },
+					CheckFileChangesYN::Yes,
+					[this, path]
+					{
+						openFolderExitingSearchMode([this, &path] { return openDirectory(path, PlaySeYN::No, RefreshSongPreviewYN::Yes, SaveToConfigIniYN::Yes, CheckFileChangesYN::No); });
+					});
+			},
+			.fnOpenAllFolder = [this]()
+			{
+				m_folderSelectSe.play();
+				openFolderAfterLoading(
+					GetAllFolderDirectories(),
+					CheckFileChangesYN::Yes,
+					[this]
+					{
+						openFolderExitingSearchMode([this] { return openAllFolder(PlaySeYN::No, RefreshSongPreviewYN::Yes, SaveToConfigIniYN::Yes, CheckFileChangesYN::No); });
+					});
+			},
+			.fnOpenFavoriteFolder = [this](FilePath specialPath)
+			{
+				openFolderExitingSearchMode([this, &specialPath] { return openFavoriteFolder(specialPath, PlaySeYN::Yes); });
+			},
+			.fnOpenCoursesFolder = [this]()
+			{
+				openFolderExitingSearchMode([this] { return openCoursesFolder(PlaySeYN::Yes); });
+			},
 			.fnCloseFolder = [this]() { closeFolder(PlaySeYN::Yes); },
 			.fnExitSearch = std::move(fnExitSearchMode),
 			.fnMoveToNextSubDirSection = [this]() { moveToNextSubDirSection(); },
@@ -774,13 +983,40 @@ SelectMenu::SelectMenu(
 	const int32 loadedDifficultyIdx = ConfigIni::GetInt(ConfigIni::Key::kSelectDifficulty);
 
 	// 前回開いていたフォルダを復元
-	const StringView savedDirectory = ConfigIni::GetString(ConfigIni::Key::kSelectDirectory);
+	const String savedDirectory{ ConfigIni::GetString(ConfigIni::Key::kSelectDirectory) };
+	Array<FilePath> directoryPathsToLoad;
+	if (savedDirectory == SelectMenuAllFolderItem::kAllFolderSpecialPath)
+	{
+		directoryPathsToLoad = GetAllFolderDirectories();
+	}
+	else if (savedDirectory != SelectMenuCoursesFolderItem::kCoursesFolderSpecialPath && !IsSpecialPathFavorite(savedDirectory))
+	{
+		if (const Optional<FilePath> fullPath = SavedDirectoryFullPath(savedDirectory))
+		{
+			directoryPathsToLoad.push_back(*fullPath);
+		}
+	}
+	openFolderAfterLoading(
+		directoryPathsToLoad,
+		CheckFileChangesYN::Yes,
+		[this, savedDirectory, loadedCursor, loadedDifficultyIdx] { restoreSavedFolder(savedDirectory, loadedCursor, loadedDifficultyIdx); },
+		[this] { openDirectory(U"", PlaySeYN::No); });
+
+	if (isLoadingFolder())
+	{
+		// 読み込みが完了するまではフォルダを開いていない状態で表示
+		openDirectory(U"", PlaySeYN::No, RefreshSongPreviewYN::No, SaveToConfigIniYN::No);
+	}
+}
+
+void SelectMenu::restoreSavedFolder(StringView savedDirectory, int32 cursor, int32 difficultyIdx)
+{
 	bool openSuccess = false;
 
 	if (savedDirectory == SelectMenuAllFolderItem::kAllFolderSpecialPath)
 	{
 		// Allフォルダの場合
-		openSuccess = openAllFolder(PlaySeYN::No);
+		openSuccess = openAllFolder(PlaySeYN::No, RefreshSongPreviewYN::Yes, SaveToConfigIniYN::Yes, CheckFileChangesYN::No);
 	}
 	else if (savedDirectory == SelectMenuCoursesFolderItem::kCoursesFolderSpecialPath)
 	{
@@ -800,28 +1036,20 @@ SelectMenu::SelectMenu(
 				SaveToConfigIniYN::No);
 		}
 	}
-	else if (!savedDirectory.isEmpty())
+	else if (const Optional<FilePath> fullPath = SavedDirectoryFullPath(savedDirectory))
 	{
-		// 絶対パスや..を含むパスは受け付けない
-		const bool isInvalidPath = savedDirectory.starts_with(U'/') || savedDirectory.starts_with(U'\\') || savedDirectory.includes(U':') || savedDirectory.includes(U"..");
-
-		if (!isInvalidPath)
-		{
-			// songsフォルダからの相対パスなので結合
-			const FilePath fullPath = FileSystem::PathAppend(FsUtils::SongsDirectoryPath(), savedDirectory);
-			openSuccess = openDirectory(fullPath, PlaySeYN::No);
-		}
+		openSuccess = openDirectory(*fullPath, PlaySeYN::No, RefreshSongPreviewYN::Yes, SaveToConfigIniYN::Yes, CheckFileChangesYN::No);
 	}
 
 	if (openSuccess)
 	{
 		// 前回選択していたインデックスを復元
-		m_menu.setCursor(loadedCursor);
-		ConfigIni::SetInt(ConfigIni::Key::kSelectSongIndex, loadedCursor);
+		m_menu.setCursor(cursor);
+		ConfigIni::SetInt(ConfigIni::Key::kSelectSongIndex, cursor);
 
 		// 前回選択していた難易度を復元
-		m_difficultyMenu.setCursor(loadedDifficultyIdx);
-		ConfigIni::SetInt(ConfigIni::Key::kSelectDifficulty, loadedDifficultyIdx);
+		m_difficultyMenu.setCursor(difficultyIdx);
+		ConfigIni::SetInt(ConfigIni::Key::kSelectDifficulty, difficultyIdx);
 	}
 	else
 	{
@@ -833,7 +1061,46 @@ SelectMenu::SelectMenu(
 	refreshSongPreview();
 }
 
-SelectMenu::~SelectMenu() = default;
+void SelectMenu::openFolderAfterLoading(const Array<FilePath>& directoryPaths, CheckFileChangesYN checkFileChanges, std::function<void()> fnOpenFolder, std::function<void()> fnCancel)
+{
+	if (isLoadingFolder())
+	{
+		// 読み込み中は次の読み込みを受け付けない
+		return;
+	}
+
+	SelectMenuCacheDb::Loader loader{ directoryPaths.filter([](FilePathView path) { return FileSystem::IsDirectory(path); }), checkFileChanges.getBool() };
+	loader.advance(kFolderLoadingSyncTimeLimit);
+	if (loader.isFinished())
+	{
+		fnOpenFolder();
+		return;
+	}
+
+	m_folderLoadingRunner = Co::Play<SelectFolderLoading>(std::move(loader)).runScoped(
+		[fnOpenFolder = std::move(fnOpenFolder), fnCancel = std::move(fnCancel)](bool finished)
+		{
+			if (finished)
+			{
+				fnOpenFolder();
+			}
+			else if (fnCancel)
+			{
+				fnCancel();
+			}
+		});
+}
+
+bool SelectMenu::isLoadingFolder() const
+{
+	return m_folderLoadingRunner.has_value() && !m_folderLoadingRunner->done();
+}
+
+SelectMenu::~SelectMenu()
+{
+	// 選曲画面の外でグリフの生成が続かないようにする
+	GlyphPreloadAddon::CancelPendingRequests();
+}
 
 void SelectMenu::update(SongPreviewOnlyYN songPreviewOnly)
 {
@@ -843,7 +1110,7 @@ void SelectMenu::update(SongPreviewOnlyYN songPreviewOnly)
 		m_songPreview.update();
 		if (IsAnyTranslitDisplayEnabled())
 		{
-			refreshContentCanvasParams();
+			refreshTranslitFadeRates();
 		}
 		return;
 	}
@@ -916,6 +1183,11 @@ void SelectMenu::update(SongPreviewOnlyYN songPreviewOnly)
 	}
 	fxLRPressed = fxLRPressedNow;
 
+	if (isLoadingFolder())
+	{
+		return;
+	}
+
 	// 各種操作と干渉しないようCtrl・Shift・BT-B+C押下時は無視
 	const bool btBCPressed = KeyConfig::Pressed(kButtonBT_B) && KeyConfig::Pressed(kButtonBT_C);
 	if (!PlatformKey::KeyCommandControl.pressed() && !KeyShift.pressed() && !btBCPressed)
@@ -956,7 +1228,7 @@ void SelectMenu::update(SongPreviewOnlyYN songPreviewOnly)
 	m_songPreview.update();
 	if (IsAnyTranslitDisplayEnabled())
 	{
-		refreshContentCanvasParams();
+		refreshTranslitFadeRates();
 	}
 }
 
@@ -1011,6 +1283,13 @@ void SelectMenu::updateClickDecide()
 		{
 			// 存在する別の難易度をクリックした場合は難易度変更
 			m_eventContext.fnChangeDifficulty(*clickedDifficultyIdx);
+			m_difficultySelectSe.play();
+			refreshContentCanvasParams();
+			refreshSongPreview();
+		}
+		else if (m_menu.cursorValue()->handleDifficultyClick(m_eventContext, *clickedDifficultyIdx))
+		{
+			// レベルソートでは別の難易度の項目へ移動
 			m_difficultySelectSe.play();
 			refreshContentCanvasParams();
 			refreshSongPreview();
@@ -1088,9 +1367,73 @@ void SelectMenu::fadeOutSongPreviewForExit(Duration duration)
 	m_songPreview.fadeOutForExit(duration);
 }
 
-void SelectMenu::reloadCurrentDirectory(RefreshSongPreviewYN refreshSongPreview, ReloadFromDiskYN reloadFromDisk)
+void SelectMenu::reloadCurrentDirectory(RefreshSongPreviewYN refreshSongPreview, ReloadFromDiskYN reloadFromDisk, CheckFileChangesYN checkFileChanges)
+{
+	if (!reloadFromDisk || !checkFileChanges)
+	{
+		reloadCurrentDirectoryImpl(refreshSongPreview, reloadFromDisk, checkFileChanges);
+		return;
+	}
+
+	Array<FilePath> directoryPathsToLoad;
+	if (m_folderState.folderType == SelectFolderState::kAll)
+	{
+		directoryPathsToLoad = GetAllFolderDirectories();
+	}
+	else if (m_folderState.folderType == SelectFolderState::kDirectory && !m_folderState.fullPath.isEmpty())
+	{
+		directoryPathsToLoad.push_back(m_folderState.fullPath);
+	}
+	openFolderAfterLoading(
+		directoryPathsToLoad,
+		checkFileChanges,
+		[this, refreshSongPreview, reloadFromDisk] { reloadCurrentDirectoryImpl(refreshSongPreview, reloadFromDisk, CheckFileChangesYN::No); },
+		[this] { onReloadCurrentDirectoryCanceled(); });
+}
+
+void SelectMenu::resetSearchState()
+{
+	m_searchActive = false;
+	m_searchQuery.clear();
+	m_searchPreservedChartPath.reset();
+}
+
+void SelectMenu::onReloadCurrentDirectoryCanceled()
+{
+	// 再読み込み前の内容が表示されたままにならないよう、フォルダを閉じる
+	const bool wasSearchActive = m_searchActive;
+	resetSearchState();
+
+	closeFolder(PlaySeYN::No);
+
+	if (wasSearchActive)
+	{
+		m_eventContext.fnExitSearch();
+	}
+}
+
+void SelectMenu::openFolderExitingSearchMode(const std::function<bool()>& fnOpenFolder)
+{
+	// 開いた先のフォルダに検索フィルタが適用されないよう、先に検索モードを抜ける
+	const bool wasSearchActive = m_searchActive;
+	resetSearchState();
+	if (wasSearchActive)
+	{
+		m_eventContext.fnExitSearch();
+	}
+
+	if (!fnOpenFolder() && wasSearchActive)
+	{
+		// 検索結果が表示されたままにならないよう、現在のフォルダを再読み込み
+		reloadCurrentDirectoryImpl(RefreshSongPreviewYN::Yes, ReloadFromDiskYN::Yes, CheckFileChangesYN::No);
+	}
+}
+
+void SelectMenu::reloadCurrentDirectoryImpl(RefreshSongPreviewYN refreshSongPreview, ReloadFromDiskYN reloadFromDisk, CheckFileChangesYN checkFileChanges)
 {
 	FilePath currentChartFilePath;
+	FilePath currentFolderItemPath;
+	const bool wasSearchResultMenu = m_isSearchResultMenu;
 	const int32 difficultyCursor = m_difficultyMenu.cursor();
 	int32 currentDifficultyIdx = difficultyCursor >= 0 ? difficultyCursor : m_difficultyMenu.rawCursor();
 	int32 currentCursorIndex = m_menu.cursor();
@@ -1142,6 +1485,10 @@ void SelectMenu::reloadCurrentDirectory(RefreshSongPreviewYN refreshSongPreview,
 				}
 			}
 		}
+		else if (pItem->isFolder())
+		{
+			currentFolderItemPath = pItem->fullPath();
+		}
 	}
 
 	if (reloadFromDisk)
@@ -1151,7 +1498,7 @@ void SelectMenu::reloadCurrentDirectory(RefreshSongPreviewYN refreshSongPreview,
 
 		if (currentFolderType == SelectFolderState::kAll)
 		{
-			openAllFolder(PlaySeYN::No, RefreshSongPreviewYN::No, SaveToConfigIniYN::No);
+			openAllFolder(PlaySeYN::No, RefreshSongPreviewYN::No, SaveToConfigIniYN::No, checkFileChanges);
 		}
 		else if (currentFolderType == SelectFolderState::kFavorite)
 		{
@@ -1163,12 +1510,12 @@ void SelectMenu::reloadCurrentDirectory(RefreshSongPreviewYN refreshSongPreview,
 		}
 		else
 		{
-			openDirectory(currentDirectory, PlaySeYN::No, RefreshSongPreviewYN::No, SaveToConfigIniYN::No);
+			openDirectory(currentDirectory, PlaySeYN::No, RefreshSongPreviewYN::No, SaveToConfigIniYN::No, checkFileChanges);
 		}
 	}
 	else
 	{
-		applySearchModeFilter();
+		applySearchModeFilter(ReloadFromDiskYN::No);
 	}
 
 	// 譜面ファイルパスから項目を探してフォーカスを復元
@@ -1205,6 +1552,21 @@ void SelectMenu::reloadCurrentDirectory(RefreshSongPreviewYN refreshSongPreview,
 		}
 	}
 
+	if (!found && !currentFolderItemPath.isEmpty())
+	{
+		// フォルダのパスから項目を探してフォーカスを復元
+		for (std::size_t i = 0U; i < m_menu.size(); ++i)
+		{
+			const auto& pItem = m_menu[i];
+			if (pItem != nullptr && pItem->isFolder() && pItem->fullPath() == currentFolderItemPath)
+			{
+				m_menu.setCursor(static_cast<int32>(i));
+				found = true;
+				break;
+			}
+		}
+	}
+
 	if (!found)
 	{
 		if (searchFilterApplied)
@@ -1213,6 +1575,11 @@ void SelectMenu::reloadCurrentDirectory(RefreshSongPreviewYN refreshSongPreview,
 			// (楽曲が1つもなければBackToFolderItem自身)
 			const int32 fallbackIndex = m_menu.size() > 1 ? 1 : 0;
 			m_menu.setCursor(fallbackIndex);
+		}
+		else if (wasSearchResultMenu && !currentFolderItemPath.isEmpty())
+		{
+			// フォルダ項目が見つからなかった場合は先頭へカーソル移動
+			m_menu.setCursor(0);
 		}
 		else if (currentCursorIndex < static_cast<int32>(m_menu.size()))
 		{
@@ -1549,7 +1916,7 @@ void SelectMenu::jumpToPrevAlphabet()
 	}
 }
 
-bool SelectMenu::openDirectoryWithLevelSort(FilePathView directoryPath)
+bool SelectMenu::openDirectoryWithLevelSort(FilePathView directoryPath, CheckFileChangesYN checkFileChanges)
 {
 	if (!directoryPath.empty())
 	{
@@ -1577,7 +1944,7 @@ bool SelectMenu::openDirectoryWithLevelSort(FilePathView directoryPath)
 		// レベルごとに譜面を分類
 		std::array<Array<LevelSortChartFileInfo>, kNumLevels> chartsByLevel;
 
-		const Array<SelectCachedChartEntry> cachedCharts = SelectMenuCacheDb::LoadDirectoryForLevelSort(directoryPath, false);
+		const Array<SelectCachedChartEntry> cachedCharts = SelectMenuCacheDb::LoadDirectoryForLevelSort(directoryPath, false, checkFileChanges.getBool());
 		for (const auto& entry : cachedCharts)
 		{
 			const auto& chartInfo = entry.chartInfo;
@@ -1626,7 +1993,7 @@ bool SelectMenu::openDirectoryWithLevelSort(FilePathView directoryPath)
 	return true;
 }
 
-bool SelectMenu::openAllFolder(PlaySeYN playSe, RefreshSongPreviewYN refreshSongPreview, SaveToConfigIniYN saveToConfigIni)
+bool SelectMenu::openAllFolder(PlaySeYN playSe, RefreshSongPreviewYN refreshSongPreview, SaveToConfigIniYN saveToConfigIni, CheckFileChangesYN checkFileChanges)
 {
 	if (playSe)
 	{
@@ -1637,11 +2004,11 @@ bool SelectMenu::openAllFolder(PlaySeYN playSe, RefreshSongPreviewYN refreshSong
 	bool result = false;
 	if (m_folderState.sortMode == SelectFolderState::SortMode::kLevel)
 	{
-		result = openAllFolderWithLevelSort();
+		result = openAllFolderWithLevelSort(checkFileChanges);
 	}
 	else
 	{
-		result = openAllFolderWithNameSort();
+		result = openAllFolderWithNameSort(checkFileChanges);
 	}
 
 	if (!result)
@@ -1668,7 +2035,7 @@ bool SelectMenu::openAllFolder(PlaySeYN playSe, RefreshSongPreviewYN refreshSong
 	return true;
 }
 
-bool SelectMenu::openAllFolderWithNameSort()
+bool SelectMenu::openAllFolderWithNameSort(CheckFileChangesYN checkFileChanges)
 {
 	using Unicode::FromUTF8;
 
@@ -1681,22 +2048,13 @@ bool SelectMenu::openAllFolderWithNameSort()
 	// TODO: Insert course items
 
 	// 全フォルダの楽曲を収集
-	const Array<FilePath> searchPaths = {
-		FsUtils::SongsDirectoryPath(), // TODO: 設定可能にする
-	};
-
-	// 全フォルダを取得
-	Array<FilePath> allFolderDirectories;
-	for (const auto& path : searchPaths)
-	{
-		allFolderDirectories.append(GetSubDirectories(path).map([](FilePathView p) { return FileSystem::FullPath(p); }));
-	}
+	const Array<FilePath> allFolderDirectories = GetAllFolderDirectories();
 
 	Array<SelectCachedSongEntry> allSongEntries;
 
 	for (const auto& folderDirectory : allFolderDirectories)
 	{
-		allSongEntries.append(SelectMenuCacheDb::LoadDirectoryForAllNameSort(folderDirectory, false));
+		allSongEntries.append(SelectMenuCacheDb::LoadDirectoryForAllNameSort(folderDirectory, false, checkFileChanges.getBool()));
 	}
 
 	allSongEntries.sort_by([](const SelectCachedSongEntry& a, const SelectCachedSongEntry& b)
@@ -1728,7 +2086,7 @@ bool SelectMenu::openAllFolderWithNameSort()
 	return true;
 }
 
-bool SelectMenu::openAllFolderWithLevelSort()
+bool SelectMenu::openAllFolderWithLevelSort(CheckFileChangesYN checkFileChanges)
 {
 	m_menu.clear();
 	NocoUtils::UnloadExternalTextures();
@@ -1742,20 +2100,11 @@ bool SelectMenu::openAllFolderWithLevelSort()
 	std::array<Array<LevelSortChartFileInfo>, kNumLevels> chartsByLevel;
 
 	// 全フォルダの楽曲を収集
-	const Array<FilePath> searchPaths = {
-		FsUtils::SongsDirectoryPath(), // TODO: 設定可能にする
-	};
-
-	// 全フォルダを取得
-	Array<FilePath> allFolderDirectories;
-	for (const auto& path : searchPaths)
-	{
-		allFolderDirectories.append(GetSubDirectories(path).map([](FilePathView p) { return FileSystem::FullPath(p); }));
-	}
+	const Array<FilePath> allFolderDirectories = GetAllFolderDirectories();
 
 	for (const auto& folderDirectory : allFolderDirectories)
 	{
-		const Array<SelectCachedChartEntry> cachedCharts = SelectMenuCacheDb::LoadDirectoryForLevelSort(folderDirectory, false);
+		const Array<SelectCachedChartEntry> cachedCharts = SelectMenuCacheDb::LoadDirectoryForLevelSort(folderDirectory, false, checkFileChanges.getBool());
 		for (const auto& entry : cachedCharts)
 		{
 			const auto& chartInfo = entry.chartInfo;
@@ -2380,12 +2729,34 @@ Optional<FilePath> SelectMenu::currentChartFilePath() const
 	return FilePath{ pChartInfo->chartFilePath() };
 }
 
-void SelectMenu::applySearchModeFilter()
+void SelectMenu::refreshSearchFolderCandidates()
+{
+	m_searchFolderCandidates.clear();
+	for (const auto& folderPath : getSortedFolderPaths())
+	{
+		// AllフォルダとCoursesフォルダは検索対象外
+		if (folderPath == SelectMenuAllFolderItem::kAllFolderSpecialPath || folderPath == SelectMenuCoursesFolderItem::kCoursesFolderSpecialPath)
+		{
+			continue;
+		}
+		const String folderName = IsSpecialPathFavorite(folderPath) ? String{ folderPath.substr(1) } : FsUtils::DirectoryNameByDirectoryPath(folderPath);
+		m_searchFolderCandidates.push_back(SearchFolderCandidate{ .path = folderPath, .lowerName = folderName.lowercased() });
+	}
+}
+
+void SelectMenu::applySearchModeFilter(ReloadFromDiskYN reloadedFromDisk)
 {
 	// 検索クエリ未入力時はフィルタ適用しない
 	if (!m_searchActive || m_searchQuery.isEmpty())
 	{
+		m_isSearchResultMenu = false;
 		return;
+	}
+
+	// 検索結果をさらに絞り込むだけの場合は、フォルダ一覧を取得し直さない
+	if (reloadedFromDisk)
+	{
+		refreshSearchFolderCandidates();
 	}
 
 	const String lowerQuery = m_searchQuery.lowercased();
@@ -2431,6 +2802,27 @@ void SelectMenu::applySearchModeFilter()
 	{
 		m_menu.push_back(std::move(pItem));
 	}
+
+	// フォルダ項目を追加(現在開いているフォルダは除く)
+	for (const auto& folder : m_searchFolderCandidates)
+	{
+		if (folder.path != m_folderState.fullPath && folder.lowerName.includes(lowerQuery))
+		{
+			m_menu.push_back(CreateFolderMenuItem(folder.path, IsCurrentFolderYN::No));
+		}
+	}
+	m_isSearchResultMenu = true;
+
+	// フィルタ後のメニュー上の位置で兄弟難易度を対応付け直す(フィルタで除外された兄弟難易度は-1になる)
+	Array<std::pair<int32, SelectMenuLevelSongItem*>> levelItems;
+	for (std::size_t i = 0U; i < m_menu.size(); ++i)
+	{
+		if (m_menu[i] != nullptr && m_menu[i]->isLevelSortSongItem())
+		{
+			levelItems.push_back({ static_cast<int32>(i), static_cast<SelectMenuLevelSongItem*>(m_menu[i].get()) });
+		}
+	}
+	LinkLevelSortSiblings(levelItems);
 }
 
 void SelectMenu::enterSearchMode(const Optional<FilePath>& preservedChartPath)
@@ -2442,6 +2834,7 @@ void SelectMenu::enterSearchMode(const Optional<FilePath>& preservedChartPath)
 	m_searchActive = true;
 	m_searchQuery.clear();
 	m_searchPreservedChartPath = preservedChartPath;
+	refreshSearchFolderCandidates();
 }
 
 void SelectMenu::exitSearchMode()
@@ -2451,9 +2844,7 @@ void SelectMenu::exitSearchMode()
 		return;
 	}
 	const bool wasFiltered = !m_searchQuery.isEmpty();
-	m_searchActive = false;
-	m_searchQuery.clear();
-	m_searchPreservedChartPath.reset();
+	resetSearchState();
 	if (wasFiltered)
 	{
 		reloadCurrentDirectory(RefreshSongPreviewYN::Yes, ReloadFromDiskYN::Yes);
@@ -2482,7 +2873,8 @@ void SelectMenu::setSearchQuery(StringView query)
 	m_searchQuery = newQuery;
 	reloadCurrentDirectory(
 		RefreshSongPreviewYN::Yes,
-		containsPrevQuery ? ReloadFromDiskYN::No : ReloadFromDiskYN::Yes);
+		containsPrevQuery ? ReloadFromDiskYN::No : ReloadFromDiskYN::Yes,
+		CheckFileChangesYN::No);
 }
 
 bool SelectMenu::isSearchActive() const

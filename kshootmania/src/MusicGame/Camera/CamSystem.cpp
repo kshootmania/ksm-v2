@@ -8,11 +8,6 @@ namespace MusicGame::Camera
 	{
 		constexpr int kZoomRelaxationChangedKSHVersion = 167;
 		constexpr double kZoomRelaxationTimeMs = 40.0;
-
-		double ZoomSideToShiftX(double zoomSide)
-		{
-			return zoomSide / 6.0;
-		}
 	}
 
 	CamSystem::CamSystem(const kson::ChartData& chartData)
@@ -24,9 +19,13 @@ namespace MusicGame::Camera
 	{
 		const auto& body = chartData.camera.cam.body;
 
-		// centerSplitとrotationDegは緩和時間なし
+		// zoom系以外は緩和時間なし
 		m_status.centerSplit = kson::GraphValueAt(body.centerSplit, currentPulse);
+		m_status.highwayWipe = kson::GraphValueAt(body.highwayWipe, currentPulse);
 		m_status.rotationDeg = kson::GraphValueAt(body.rotationDeg, currentPulse);
+		m_status.rotationDegHighway = kson::GraphValueAt(body.rotationDegHighway, currentPulse);
+		m_status.rotationDegJdgline = kson::GraphValueAt(body.rotationDegJdgline, currentPulse);
+		m_status.rotationDegLayer = kson::GraphValueAt(body.rotationDegLayer, currentPulse);
 
 		if (m_useLegacyZoomRelaxation)
 		{
@@ -36,7 +35,7 @@ namespace MusicGame::Camera
 
 			const double targetZoomTop = kson::GraphValueAt(body.zoomTop, currentPulse);
 			m_legacyCurrentZoomTop = m_legacyCurrentZoomTop * (1.0 - targetRate) + targetZoomTop * targetRate;
-			m_status.zoomTop = ScaledLegacyZoomTop(m_legacyCurrentZoomTop);
+			m_status.zoomTop = m_legacyCurrentZoomTop;
 			m_status.useLegacyZoomTop = true;
 			m_status.useLegacyJdgScale = true;
 

@@ -20,7 +20,10 @@ namespace MusicGame::Audio
 
 		double m_folderVolumeScale;
 
-		std::array<kson::Pulse, kson::kNumLaserLanesSZ> m_autoPlaySELastPulses = { 0, 0 };
+		std::array<kson::Pulse, kson::kNumLaserLanesSZ> m_autoPlaySELastPulses = { kPastPulse, kPastPulse };
+
+		// SE自動再生モードで、次に直角音を再生するセクション
+		std::array<kson::ByPulse<kson::LaserSection>::const_iterator, kson::kNumLaserLanesSZ> m_autoPlaySESectionCursors;
 
 		std::map<kson::Pulse, double> m_pulseToSec;
 

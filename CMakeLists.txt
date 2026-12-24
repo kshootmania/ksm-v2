@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "x86_64" CACHE INTERNAL "" FORCE)
 endif()
 
-project(kshootmania VERSION 2.1.0)
+project(kshootmania VERSION 2.3.0)
 set(PROJECT_VERSION_SUFFIX "")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -52,6 +52,8 @@ add_subdirectory(kshootmania/ThirdParty/SQLiteCpp)
 
 if(APPLE)
 	add_subdirectory(ksmplatform_macos)
+elseif(UNIX AND NOT EMSCRIPTEN)
+	add_subdirectory(ksmplatform_linux)
 endif()
 
 add_subdirectory(kshootmania)

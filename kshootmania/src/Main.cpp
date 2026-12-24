@@ -5,6 +5,7 @@
 #include "Common/IMEUtils.hpp"
 #include "Common/AssetManagement.hpp"
 #include "Addon/AutoMuteAddon.hpp"
+#include "Addon/GlyphPreloadAddon.hpp"
 #include "Addon/CommonSEAddon.hpp"
 #include "Addon/DisableIMEAddon.hpp"
 #include "ksmaudio/ksmaudio.hpp"
@@ -411,8 +412,10 @@ void KSMMain()
 
 	// マスターボリュームを適用
 	{
+		constexpr int32 kMasterVolumeMin = 0;
+		constexpr int32 kMasterVolumeMax = 100;
 		constexpr int32 kMasterVolumeDefault = 100;
-		const int32 masterVolume = ConfigIni::GetInt(ConfigIni::Key::kMasterVolume, kMasterVolumeDefault);
+		const int32 masterVolume = Clamp(ConfigIni::GetInt(ConfigIni::Key::kMasterVolume, kMasterVolumeDefault), kMasterVolumeMin, kMasterVolumeMax);
 		ksmaudio::SetMasterVolume(masterVolume / 100.0);
 	}
 
@@ -428,7 +431,7 @@ void KSMMain()
 
 	// Vsync設定を反映("0;120"または"1"の形式)
 	const Array<String> vsyncParts = String{ ConfigIni::GetString(ConfigIni::Key::kVsync, U"0;300") }.split(U';');
-	const bool vsyncEnabled = vsyncParts[0] == U"1";
+	const bool vsyncEnabled = !vsyncParts.isEmpty() && vsyncParts[0] == U"1";
 	Graphics::SetVSyncEnabled(vsyncEnabled);
 
 	// フレームレート制限(Vsync有効時は無効化)
@@ -446,9 +449,11 @@ void KSMMain()
 
 	Addon::Register(CommonSEAddon::kAddonName, std::make_unique<CommonSEAddon>(), 2);
 
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
 	Addon::Register(DisableIMEAddon::kAddonName, std::make_unique<DisableIMEAddon>(), 3);
 #endif
+
+	Addon::Register(GlyphPreloadAddon::kAddonName, std::make_unique<GlyphPreloadAddon>(), 4);
 
 	// 毎フレーム連続してアセット生成した時の警告を無効化
 	// (楽曲選択でのスクロールにおいては、正常系でもテクスチャ読み込みが毎フレーム発生するため)
@@ -457,6 +462,7 @@ void KSMMain()
 #if defined(_WIN32) || defined(__APPLE__)
 	// 起動時はIME無効化を一度実行
 	// (これは起動時のものなので、IME無効化設定とは関係なく必ず実行)
+	// (Linuxでは無効化した状態が続くため実行しない)
 	IMEUtils::DetachIMEContext();
 #endif
 
